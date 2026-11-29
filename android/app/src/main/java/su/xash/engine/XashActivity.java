@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.DisplayCutout;
 import android.view.WindowManager;
+import android.window.OnBackInvokedDispatcher;
 
 import org.libsdl.app.SDLActivity;
 
@@ -52,6 +53,23 @@ public class XashActivity extends SDLActivity {
 				updateWindowInsets(view, view.getRootWindowInsets()));
 			mSurface.requestApplyInsets();
 		}
+
+		// Android 13+ routes system Back through the predictive-back dispatcher.
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+			getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+					OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
+		}
+	}
+
+	@Override
+	public void onBackPressed() {
+		if (SDLActivity.nativeGetHintBoolean("SDL_ANDROID_TRAP_BACK_BUTTON", false)) {
+			SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+			SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_BACK);
+			return;
+		}
+
+		super.onBackPressed();
 	}
 
 	// JNI reads a snapshot; all View access stays on Android's UI thread.
