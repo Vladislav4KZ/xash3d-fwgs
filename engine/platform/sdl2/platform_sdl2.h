@@ -36,6 +36,19 @@ void SDLash_FreeCursors( void );
 void SDLash_HandleGameControllerEvent( SDL_Event *ev );
 
 //
+// haptic_sdl2.c
+//
+#if XASH_DEVICE_HAPTIC
+void SDLash_InitHaptic( void );
+void SDLash_ShutdownHaptic( void );
+qboolean SDLash_DeviceVibrate( float time, int low_freq, int high_freq );
+#else
+static inline void SDLash_InitHaptic( void ) { }
+static inline void SDLash_ShutdownHaptic( void ) { }
+static inline qboolean SDLash_DeviceVibrate( float time, int low_freq, int high_freq ) { return false; }
+#endif
+
+//
 // sensor_sdl2.c
 //
 void SDLash_InitSensors( void );
