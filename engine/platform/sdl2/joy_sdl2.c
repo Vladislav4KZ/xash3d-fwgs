@@ -378,38 +378,33 @@ void Platform_CalibrateGamepadGyro( void )
 	SDLash_RestartCalibration();
 }
 
-void Platform_Vibrate2( float time, int val1, int val2, uint flags )
+/*
+=============
+SDLash_GamepadVibrate
+
+=============
+*/
+qboolean SDLash_GamepadVibrate( float time, int val1, int val2 )
 {
 #if SDL_VERSION_ATLEAST( 2, 0, 9 )
 	SDL_GameController *gc = g_current_gamepad;
 
-	if( g_current_gamepad_id >= 0 && gc )
-	{
-		if( val1 < 0 )
-			val1 = COM_RandomLong( 0x7FFF, 0xFFFF );
+	if( g_current_gamepad_id < 0 || !gc )
+		return false;
 
-		if( val2 < 0 )
-			val2 = COM_RandomLong( 0x7FFF, 0xFFFF );
+	if( val1 < 0 )
+		val1 = COM_RandomLong( 0x7FFF, 0xFFFF );
 
-		Uint32 ms = (Uint32)ceil( time );
-		SDL_GameControllerRumble( gc, val1, val2, ms );
-		return;
-	}
+	if( val2 < 0 )
+		val2 = COM_RandomLong( 0x7FFF, 0xFFFF );
+
+	Uint32 ms = (Uint32)ceil( time );
+	SDL_GameControllerRumble( gc, val1, val2, ms );
+
+	return true;
+#else
+	return false;
 #endif // SDL_VERSION_ATLEAST( 2, 0, 9 )
-
-	// no gamepad, try the device itself
-	SDLash_DeviceVibrate( time, val1, val2 );
-}
-
-/*
-=============
-Platform_Vibrate
-
-=============
-*/
-void Platform_Vibrate( float time, char flags )
-{
-	Platform_Vibrate2( time, -1, -1, flags );
 }
 
 /*
