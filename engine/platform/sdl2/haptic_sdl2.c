@@ -24,6 +24,7 @@ GNU General Public License for more details.
 #define HAPTIC_LEVELS 8
 
 static SDL_Haptic *g_device_haptic;
+static qboolean g_haptic_inited;
 static int g_haptic_level = -1;
 static double g_haptic_start;
 static Uint32 g_haptic_ms;
@@ -34,6 +35,7 @@ SDLash_InitHaptic
 
 ==============
 */
+// separate from SDL_Init: optional, only needed on Android, failure is not fatal
 void SDLash_InitHaptic( void )
 {
 	if( SDL_InitSubSystem( SDL_INIT_HAPTIC ) != 0 )
@@ -41,6 +43,8 @@ void SDLash_InitHaptic( void )
 		Con_Reportf( S_ERROR "Failed to init SDL Haptic subsystem: %s\n", SDL_GetError() );
 		return;
 	}
+
+	g_haptic_inited = true;
 
 	int num_haptics = SDL_NumHaptics();
 
@@ -53,16 +57,28 @@ void SDLash_InitHaptic( void )
 
 		g_device_haptic = SDL_HapticOpen( i );
 
-		if( g_device_haptic && SDL_HapticRumbleInit( g_device_haptic ) != 0 )
+		if( !g_device_haptic )
+		{
+			Con_Reportf( S_ERROR "Failed to open device vibrator: %s\n", SDL_GetError() );
+			break;
+		}
+
+		if( SDL_HapticRumbleInit( g_device_haptic ) != 0 )
 		{
 			Con_Reportf( S_ERROR "Failed to init device rumble: %s\n", SDL_GetError() );
 			SDL_HapticClose( g_device_haptic );
 			g_device_haptic = NULL;
+			break;
 		}
 
-		if( g_device_haptic )
-			Con_Reportf( "SDL: Opened built-in vibrator: %s\n", name );
+		Con_Reportf( "SDL: Opened built-in vibrator: %s\n", name );
 		break;
+	}
+
+	if( !g_device_haptic )
+	{
+		SDL_QuitSubSystem( SDL_INIT_HAPTIC );
+		g_haptic_inited = false;
 	}
 }
 
@@ -83,7 +99,11 @@ void SDLash_ShutdownHaptic( void )
 		g_haptic_ms = 0;
 	}
 
-	SDL_QuitSubSystem( SDL_INIT_HAPTIC );
+	if( g_haptic_inited )
+	{
+		SDL_QuitSubSystem( SDL_INIT_HAPTIC );
+		g_haptic_inited = false;
+	}
 }
 
 /*
