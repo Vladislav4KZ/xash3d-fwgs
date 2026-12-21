@@ -2872,14 +2872,21 @@ static void Mod_LoadTextureData( model_t *mod, dbspmodel_t *bmod, int textureInd
 	if( !texture->gl_texturenum && (( r_wadtextures.value && world.wadcount > 0 ) || mipTex.offsets[0] <= 0 ))
 	{
 		rgbdata_t *pic = NULL;
+#if !XASH_DEDICATED
+		if( !Host_IsDedicated( ))
+			Image_SetForceFlags( texture_force_flags );
+#endif // !XASH_DEDICATED
 		int wad_index = Mod_LoadTextureFromWadList( world.wadlist, world.wadcount, mipTex.name, Host_IsDedicated() ? NULL : &pic, texpath, sizeof( texpath ));
+#if !XASH_DEDICATED
+		if( !Host_IsDedicated( ))
+			Image_ClearForceFlags();
+#endif // !XASH_DEDICATED
 
 		if( wad_index >= 0 )
 		{
 #if !XASH_DEDICATED
 			if( !Host_IsDedicated( ) && pic != NULL )
 			{
-				Image_SetForceFlags( texture_force_flags );
 				texture->gl_texturenum = ref.dllFuncs.GL_LoadTextureFromBuffer( texpath, pic, txFlags, false );
 				FS_FreeImage( pic );
 			}
@@ -2902,6 +2909,7 @@ static void Mod_LoadTextureData( model_t *mod, dbspmodel_t *bmod, int textureInd
 		Q_snprintf( texName, sizeof( texName ), "#%s:%s.mip", loadstat.name, mipTex.name );
 		Image_SetForceFlags( texture_force_flags | IL_HOST_ENDIAN );
 		texture->gl_texturenum = ref.dllFuncs.GL_LoadTexture( texName, mipRaw, size, txFlags );
+		Image_ClearForceFlags();
 	}
 
 	// If texture is completely missed:
@@ -2939,6 +2947,7 @@ static void Mod_LoadTextureData( model_t *mod, dbspmodel_t *bmod, int textureInd
 		{
 			const size_t size = Mod_CalculateMipTexSize( &mipTex, usesCustomPalette );
 			texture->fb_texturenum = ref.dllFuncs.GL_LoadTexture( texName, mipRaw, size, TF_MAKELUMA );
+			Image_ClearForceFlags();
 		}
 		else
 		{
@@ -2948,6 +2957,7 @@ static void Mod_LoadTextureData( model_t *mod, dbspmodel_t *bmod, int textureInd
 			// doesn't exist there. The original texture is already loaded, but cannot be modified.
 			// Instead, load the original texture again and convert it to luma.
 			int wad_index = Mod_LoadTextureFromWadList( world.wadlist, world.wadcount, texture->name, &pic, NULL, 0 );
+			Image_ClearForceFlags();
 
 			if( wad_index >= 0 && pic != NULL )
 			{

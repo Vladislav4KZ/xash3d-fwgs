@@ -405,25 +405,6 @@ qboolean Image_LoadLMP( const char *name, const byte *buffer, fs_offset_t filesi
 	return Image_AddIndexedImageToPack( fin, image.width, image.height );
 }
 
-static int Image_FindBestBlack( const uint *pal )
-{
-	int min_color = 32;
-	int best_black = -1;
-
-	for( int i = 0; i < 256; i++ )
-	{
-		int color = pal[i] & 0xFFFFFF;
-
-		if( color < min_color )
-		{
-			min_color = color;
-			best_black = i;
-		}
-	}
-
-	return best_black;
-}
-
 /*
 =============
 Image_LoadMIP
@@ -502,7 +483,6 @@ qboolean Image_LoadMIP( const char *name, const byte *buffer, fs_offset_t filesi
 						if( fin[i] > 224 )
 						{
 							SetBits( image.flags, IMAGE_HAS_LUMA );
-							image.black_pixel = 0;
 							break;
 						}
 					}
@@ -532,16 +512,6 @@ qboolean Image_LoadMIP( const char *name, const byte *buffer, fs_offset_t filesi
 
 		Image_GetPaletteLMP( pal, rendermode );
 		image.d_currentpal[255] &= 0xFFFFFF;
-
-		if( rendermode == LUMP_TEXGAMMA && FBitSet( image.flags, IMAGE_HAS_LUMA ))
-		{
-			// thanks to Unkle Mike for an idea of looking best black pixel
-			image.black_pixel = Image_FindBestBlack( image.d_currentpal );
-
-			// failed to find good pixel, refuse to load luma
-			if( image.black_pixel == -1 )
-				ClearBits( image.flags, IMAGE_HAS_LUMA );
-		}
 	}
 	else if( image.hint != IL_HINT_HL && filesize >= (int)sizeof(mip) + ((pixels * 85)>>6))
 	{
@@ -564,7 +534,6 @@ qboolean Image_LoadMIP( const char *name, const byte *buffer, fs_offset_t filesi
 				if( fin[i] > 224 && fin[i] != 255 )
 				{
 					SetBits( image.flags, IMAGE_HAS_LUMA );
-					image.black_pixel = 0;
 					break;
 				}
 			}

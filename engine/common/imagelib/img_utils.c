@@ -564,17 +564,9 @@ NOTE: must call Image_GetPaletteXXX before used
 qboolean Image_Copy8bitRGBA( const byte *in, byte *out, int pixels )
 {
 	int	*iout = (int *)out;
-	byte	*fin = (byte *)in;
 
 	if( !in || !image.d_currentpal )
 		return false;
-
-	// this is a base image with luma - clear luma pixels
-	if( image.flags & IMAGE_HAS_LUMA )
-	{
-		for( int i = 0; i < image.width * image.height; i++ )
-			fin[i] = fin[i] < 224 ? fin[i] : image.black_pixel;
-	}
 
 	// check for color
 	for( int i = 0; i < 256; i++ )
@@ -623,6 +615,42 @@ qboolean Image_Copy8bitRGBA( const byte *in, byte *out, int pixels )
 
 	if( pixels & 1 ) // last byte
 		iout[0] = image.d_currentpal[in[0]];
+	image.type = PF_RGBA_32;	// update image type;
+
+	return true;
+}
+
+static qboolean Image_Copy8bitRGBALuma( const byte *in, byte *out, int pixels, qboolean make_luma )
+{
+	const uint black = HostFourCC( 0, 0, 0, 0xFF );
+	uint *uout = (uint *)out;
+
+	if( !in || !image.d_currentpal )
+		return false;
+
+	// check for color
+	for( int i = 0; i < 256; i++ )
+	{
+		byte *col = (byte *)&image.d_currentpal[i];
+		if( col[0] != col[1] || col[1] != col[2] )
+		{
+			image.flags |= IMAGE_HAS_COLOR;
+			break;
+		}
+	}
+
+	// mask luma/base pixels directly in RGBA so we don't depend on a black palette index
+	if( make_luma )
+	{
+		for( int i = 0; i < pixels; i++ )
+			uout[i] = in[i] >= 224 ? image.d_currentpal[in[i]] : black;
+	}
+	else
+	{
+		for( int i = 0; i < pixels; i++ )
+			uout[i] = in[i] < 224 ? image.d_currentpal[in[i]] : black;
+	}
+
 	image.type = PF_RGBA_32;	// update image type;
 
 	return true;
@@ -1137,29 +1165,6 @@ byte *Image_FlipInternal( const byte *in, word *srcwidth, word *srcheight, int t
 	return image.tempbuffer;
 }
 
-static byte *Image_MakeLuma( byte *fin, int width, int height, int type, int flags )
-{
-	byte	*out;
-
-	if( !FBitSet( flags, IMAGE_HAS_LUMA ))
-		return (byte *)fin;
-
-	switch( type )
-	{
-	case PF_INDEXED_24:
-	case PF_INDEXED_32:
-		out = image.tempbuffer = Mem_Realloc( host.imagepool, image.tempbuffer, width * height );
-		for( int i = 0; i < width * height; i++ )
-			*out++ = fin[i] >= 224 ? fin[i] : image.black_pixel;
-		break;
-	default:
-		// another formats does ugly result :(
-		Con_Printf( S_ERROR "%s: unsupported format %s\n", __func__, PFDesc[type].name );
-		return (byte *)fin;
-	}
-
-	return image.tempbuffer;
-}
 
 qboolean Image_AddIndexedImageToPack( const byte *in, int width, int height )
 {
@@ -1192,7 +1197,7 @@ Image_Decompress
 force to unpack any image to 32-bit buffer
 =============
 */
-static qboolean Image_Decompress( const byte *data )
+static qboolean Image_Decompress( const byte *data, qboolean make_luma )
 {
 	if( !data ) return false;
 	byte *fin = (byte *)data;
@@ -1214,7 +1219,14 @@ static qboolean Image_Decompress( const byte *data )
 		// intentionally fallthrough
 	case PF_INDEXED_32:
 		if( !image.d_currentpal ) image.d_currentpal = (uint *)image.palette;
-		if( !Image_Copy8bitRGBA( fin, fout, image.width * image.height ))
+		if( FBitSet( image.flags, IMAGE_HAS_LUMA ))
+		{
+			if( !Image_Copy8bitRGBALuma( fin, fout, image.width * image.height, make_luma ))
+				return false;
+			if( make_luma )
+				ClearBits( image.flags, IMAGE_HAS_LUMA );
+		}
+		else if( !Image_Copy8bitRGBA( fin, fout, image.width * image.height ))
 			return false;
 		break;
 	case PF_BGR_24:
@@ -1257,7 +1269,7 @@ static qboolean Image_Decompress( const byte *data )
 	return true;
 }
 
-static rgbdata_t *Image_DecompressInternal( rgbdata_t *pic )
+static rgbdata_t *Image_DecompressInternal( rgbdata_t *pic, qboolean make_luma )
 {
 	// quick case to reject unneeded conversions
 	if( pic->type == PF_RGBA_32 )
@@ -1266,7 +1278,7 @@ static rgbdata_t *Image_DecompressInternal( rgbdata_t *pic )
 	Image_CopyParms( pic );
 	image.size = image.ptr = 0;
 
-	Image_Decompress( pic->buffer );
+	Image_Decompress( pic->buffer, make_luma );
 
 	// now we can change type to RGBA
 	pic->type = PF_RGBA_32;
@@ -1347,10 +1359,14 @@ qboolean Image_Process( rgbdata_t **pix, int width, int height, uint flags, floa
 		return false; // no operation specfied
 	}
 
-	if( FBitSet( flags, IMAGE_MAKE_LUMA ))
+	const qboolean indexed_luma_to_rgba = FBitSet( flags, IMAGE_MAKE_LUMA )
+		&& FBitSet( pic->flags, IMAGE_HAS_LUMA )
+		&& ( pic->type == PF_INDEXED_24 || pic->type == PF_INDEXED_32 );
+
+	if( FBitSet( flags, IMAGE_MAKE_LUMA ) && !indexed_luma_to_rgba )
 	{
-		out = Image_MakeLuma( pic->buffer, pic->width, pic->height, pic->type, pic->flags );
-		if( pic->buffer != out ) memcpy( pic->buffer, image.tempbuffer, pic->size );
+		if( FBitSet( pic->flags, IMAGE_HAS_LUMA ))
+			Con_Printf( S_ERROR "%s: unsupported format %s\n", __func__, PFDesc[pic->type].name );
 		ClearBits( pic->flags, IMAGE_HAS_LUMA );
 	}
 
@@ -1358,12 +1374,12 @@ qboolean Image_Process( rgbdata_t **pix, int width, int height, uint flags, floa
 	{
 		// NOTE: user should keep copy of indexed image manually for new changes
 		if( Image_RemapInternal( pic, width, height ))
-			pic = Image_DecompressInternal( pic );
+			pic = Image_DecompressInternal( pic, indexed_luma_to_rgba );
 	}
 
-	// update format to RGBA if any
-	if( FBitSet( flags, IMAGE_FORCE_RGBA ))
-		pic = Image_DecompressInternal( pic );
+	// update format to RGBA if any; indexed luma images need RGBA masking even without IMAGE_FORCE_RGBA
+	if( FBitSet( flags, IMAGE_FORCE_RGBA ) || indexed_luma_to_rgba )
+		pic = Image_DecompressInternal( pic, indexed_luma_to_rgba );
 
 	if( FBitSet( flags, IMAGE_LIGHTGAMMA ))
 		pic = Image_LightGamma( pic );
